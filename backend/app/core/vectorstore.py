@@ -79,3 +79,8 @@ class ChromaVectorStore:
                 })
 
         return retrieved
+
+    def delete_by_doc_id(self, doc_id: str) -> None:
+        """Delete all chunks belonging to a specific document."""
+        self.collection.delete(where={"doc_id": doc_id})
+        logger.info("Deleted all chunks for document '%s' from ChromaDB.", doc_id)

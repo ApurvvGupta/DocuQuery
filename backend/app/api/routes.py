@@ -3,6 +3,7 @@
 import os
 import uuid
 import logging
+from datetime import datetime, timezone
 from typing import List
 from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
 from ..models.schemas import DocumentUploadResponse, QueryRequest, QueryResponse
@@ -59,6 +60,7 @@ async def upload_document(file: UploadFile = File(...)):
             "filename": filename,
             "pages": len(pages),
             "chunks": len(chunks),
+            "uploaded_at": datetime.now(timezone.utc).isoformat(),
         }
 
         return DocumentUploadResponse(
@@ -92,3 +94,22 @@ async def query_documents(request: QueryRequest):
 async def list_documents():
     """List all currently indexed documents."""
     return list(DOCUMENTS_REGISTRY.values())
+
+
+@router.delete("/{doc_id}")
+async def delete_document(doc_id: str):
+    """Remove a document and its chunks from the vector store and registry."""
+    if doc_id not in DOCUMENTS_REGISTRY:
+        raise HTTPException(status_code=404, detail=f"Document '{doc_id}' not found.")
+
+    try:
+        vectorstore.delete_by_doc_id(doc_id)
+        doc_info = DOCUMENTS_REGISTRY.pop(doc_id)
+        logger.info("Deleted document '%s' (%s).", doc_id, doc_info["filename"])
+        return {
+            "message": f"Document '{doc_info['filename']}' (id: {doc_id}) successfully deleted.",
+            "doc_id": doc_id,
+        }
+    except Exception as e:
+        logger.error("Failed to delete document '%s': %s", doc_id, e)
+        raise HTTPException(status_code=500, detail=f"Deletion error: {str(e)}")
