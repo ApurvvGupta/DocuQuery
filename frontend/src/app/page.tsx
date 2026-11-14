@@ -1,11 +1,21 @@
 ﻿"use client";
 
-import React, { useState } from "react";
-import { UploadCloud, FileText, Search, BookOpen, Clock, AlertCircle } from "lucide-react";
+import React, { useState, useCallback } from "react";
+import {
+  UploadCloud,
+  FileText,
+  Search,
+  BookOpen,
+  Clock,
+  AlertCircle,
+  Trash2,
+  History,
+  CheckCircle2,
+} from "lucide-react";
 
 interface Citation {
   page_number: number;
-  source_document: str;
+  source_document: string;
   snippet: string;
   relevance_score: number;
 }
@@ -16,6 +26,12 @@ interface QueryResponse {
   query_latency_ms: number;
 }
 
+interface QueryHistoryEntry {
+  question: string;
+  response: QueryResponse;
+  timestamp: Date;
+}
+
 export default function DocuQueryHome() {
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -23,62 +39,147 @@ export default function DocuQueryHome() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<QueryResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [queryHistory, setQueryHistory] = useState<QueryHistoryEntry[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
 
   const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-  const handleUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!file) return;
+  const handleUpload = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!file) return;
 
-    setUploading(true);
-    const formData = new FormData();
-    formData.append("file", file);
+      setUploading(true);
+      setError(null);
+      const formData = new FormData();
+      formData.append("file", file);
+
+      try {
+        const res = await fetch(`${API_BASE}/api/documents/upload`, {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `Upload failed (HTTP ${res.status})`);
+        }
+
+        const data = await res.json();
+        setUploadedDoc(data);
+        setResponse(null);
+        setQueryHistory([]);
+      } catch (err: any) {
+        setError(err.message || "Upload failed. Please try again.");
+        console.error("Upload error", err);
+      } finally {
+        setUploading(false);
+      }
+    },
+    [file, API_BASE]
+  );
+
+  const handleQuery = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!query.trim()) return;
+
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetch(`${API_BASE}/api/documents/query`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question: query,
+            doc_id: uploadedDoc?.doc_id,
+          }),
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `Query failed (HTTP ${res.status})`);
+        }
+
+        const data: QueryResponse = await res.json();
+        setResponse(data);
+        setQueryHistory((prev) => [
+          { question: query, response: data, timestamp: new Date() },
+          ...prev,
+        ]);
+      } catch (err: any) {
+        setError(err.message || "Query failed. Please try again.");
+        console.error("Query error", err);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [query, uploadedDoc, API_BASE]
+  );
+
+  const handleDelete = useCallback(async () => {
+    if (!uploadedDoc?.doc_id) return;
 
     try {
-      const res = await fetch(`${API_BASE}/api/documents/upload`, {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-      setUploadedDoc(data);
+      const res = await fetch(
+        `${API_BASE}/api/documents/${uploadedDoc.doc_id}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        setUploadedDoc(null);
+        setResponse(null);
+        setFile(null);
+        setQueryHistory([]);
+      }
     } catch (err) {
-      console.error("Upload error", err);
-    } finally {
-      setUploading(false);
+      console.error("Delete error", err);
     }
-  };
-
-  const handleQuery = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!query.trim()) return;
-
-    setLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/documents/query`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: query, doc_id: uploadedDoc?.doc_id }),
-      });
-      const data = await res.json();
-      setResponse(data);
-    } catch (err) {
-      console.error("Query error", err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [uploadedDoc, API_BASE]);
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 p-8">
       <header className="max-w-6xl mx-auto mb-8 border-b pb-4 flex justify-between items-center">
         <div>
-          <h1 className="text-3xl font-extrabold text-blue-600 tracking-tight">DocuQuery</h1>
-          <p className="text-sm text-slate-500">AI-Powered Document Intelligence & Grounded RAG Platform</p>
+          <h1 className="text-3xl font-extrabold text-blue-600 tracking-tight">
+            DocuQuery
+          </h1>
+          <p className="text-sm text-slate-500">
+            AI-Powered Document Intelligence & Grounded RAG Platform
+          </p>
         </div>
-        <span className="px-3 py-1 bg-blue-100 text-blue-800 text-xs font-semibold rounded-full">
-          FastAPI + ChromaDB + Next.js
-        </span>
+        <div className="flex items-center gap-3">
+          {queryHistory.length > 0 && (
+            <button
+              onClick={() => setShowHistory(!showHistory)}
+              className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-300 rounded-lg flex items-center gap-1 transition"
+            >
+              <History className="w-3.5 h-3.5" />
+              History ({queryHistory.length})
+            </button>
+          )}
+          <span className="px-3 py-1 bg-blue-100 text-blue-800 text-xs font-semibold rounded-full">
+            FastAPI + ChromaDB + Next.js
+          </span>
+        </div>
       </header>
+
+      {/* Error Banner */}
+      {error && (
+        <div className="max-w-6xl mx-auto mb-6 p-4 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm font-medium text-red-800">Error</p>
+            <p className="text-sm text-red-600">{error}</p>
+          </div>
+          <button
+            onClick={() => setError(null)}
+            className="ml-auto text-red-400 hover:text-red-600 text-lg leading-none"
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       <div className="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-8">
         {/* Document Ingestion Sidebar */}
@@ -105,11 +206,30 @@ export default function DocuQueryHome() {
 
           {uploadedDoc && (
             <div className="mt-6 p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-xs space-y-1">
-              <div className="font-semibold text-emerald-800 flex items-center gap-1">
-                <FileText className="w-4 h-4" /> Indexed: {uploadedDoc.filename}
+              <div className="font-semibold text-emerald-800 flex items-center justify-between">
+                <span className="flex items-center gap-1">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Indexed: {uploadedDoc.filename}
+                </span>
+                <button
+                  onClick={handleDelete}
+                  className="text-red-400 hover:text-red-600 transition"
+                  title="Delete document"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               </div>
-              <p className="text-slate-600">Total Pages: <span className="font-medium">{uploadedDoc.total_pages}</span></p>
-              <p className="text-slate-600">Semantic Chunks: <span className="font-medium">{uploadedDoc.total_chunks}</span></p>
+              <p className="text-slate-600">
+                Total Pages:{" "}
+                <span className="font-medium">{uploadedDoc.total_pages}</span>
+              </p>
+              <p className="text-slate-600">
+                Semantic Chunks:{" "}
+                <span className="font-medium">{uploadedDoc.total_chunks}</span>
+              </p>
+              <p className="text-slate-500 text-[10px]">
+                ID: {uploadedDoc.doc_id}
+              </p>
             </div>
           )}
         </section>
@@ -135,34 +255,90 @@ export default function DocuQueryHome() {
                 disabled={loading || !query.trim()}
                 className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm rounded-lg transition disabled:opacity-50 flex items-center gap-1"
               >
-                <Search className="w-4 h-4" /> {loading ? "Analyzing..." : "Query"}
+                <Search className="w-4 h-4" />{" "}
+                {loading ? "Analyzing..." : "Query"}
               </button>
             </form>
 
-            {response && (
+            {/* Loading Skeleton */}
+            {loading && (
+              <div className="space-y-3 animate-pulse">
+                <div className="h-4 bg-slate-200 rounded w-3/4"></div>
+                <div className="h-4 bg-slate-200 rounded w-1/2"></div>
+                <div className="h-4 bg-slate-200 rounded w-5/6"></div>
+              </div>
+            )}
+
+            {response && !loading && (
               <div className="space-y-4">
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
-                  <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Synthesized Answer</h3>
-                  <p className="text-slate-800 text-sm leading-relaxed">{response.answer}</p>
+                  <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                    Synthesized Answer
+                  </h3>
+                  <p className="text-slate-800 text-sm leading-relaxed whitespace-pre-wrap">
+                    {response.answer}
+                  </p>
                   <div className="mt-3 flex items-center gap-2 text-xs text-slate-400">
-                    <Clock className="w-3.5 h-3.5" /> Latency: {response.query_latency_ms} ms
+                    <Clock className="w-3.5 h-3.5" /> Latency:{" "}
+                    {response.query_latency_ms.toFixed(1)} ms
                   </div>
                 </div>
 
                 {response.citations.length > 0 && (
                   <div>
-                    <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Source Page Citations</h3>
+                    <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                      Source Page Citations
+                    </h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {response.citations.map((cite, i) => (
-                        <div key={i} className="p-3 bg-blue-50/60 border border-blue-200 rounded-md text-xs">
-                          <span className="font-bold text-blue-700">Page {cite.page_number}</span>
-                          <span className="text-slate-500 text-[10px] ml-2">({(cite.relevance_score * 100).toFixed(1)}% match)</span>
-                          <p className="text-slate-600 mt-1 italic line-clamp-3">"{cite.snippet}"</p>
+                        <div
+                          key={i}
+                          className="p-3 bg-blue-50/60 border border-blue-200 rounded-md text-xs"
+                        >
+                          <span className="font-bold text-blue-700">
+                            Page {cite.page_number}
+                          </span>
+                          <span className="text-slate-500 text-[10px] ml-2">
+                            ({(cite.relevance_score * 100).toFixed(1)}% match)
+                          </span>
+                          <p className="text-slate-600 mt-1 italic line-clamp-3">
+                            &quot;{cite.snippet}&quot;
+                          </p>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Query History Panel */}
+            {showHistory && queryHistory.length > 0 && (
+              <div className="mt-6 border-t pt-4">
+                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-1">
+                  <History className="w-3.5 h-3.5" /> Query History
+                </h3>
+                <div className="space-y-2 max-h-60 overflow-y-auto">
+                  {queryHistory.map((entry, i) => (
+                    <button
+                      key={i}
+                      onClick={() => {
+                        setQuery(entry.question);
+                        setResponse(entry.response);
+                      }}
+                      className="w-full text-left p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md text-xs transition"
+                    >
+                      <p className="font-medium text-slate-700 truncate">
+                        {entry.question}
+                      </p>
+                      <p className="text-slate-400 text-[10px] mt-1">
+                        {entry.timestamp.toLocaleTimeString()} •{" "}
+                        {entry.response.query_latency_ms.toFixed(0)}ms •{" "}
+                        {entry.response.citations.length} citations
+                      </p>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
