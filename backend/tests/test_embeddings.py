@@ -36,3 +36,31 @@ class TestEmbeddingService:
         e1 = self.service.embed_texts(["deterministic"])
         e2 = self.service.embed_texts(["deterministic"])
         assert e1 == e2
+
+    def test_fallback_embeddings_are_unit_normalized(self):
+        """Fallback vectors should be L2-normalized for ChromaDB cosine distance."""
+        import numpy as np
+
+        service = EmbeddingService(api_key="")
+        vec = np.array(service.embed_query("quarterly earnings report"))
+        assert np.isclose(np.linalg.norm(vec), 1.0, atol=1e-6)
+        assert service.provider == "local-hash-fallback"
+
+    def test_fallback_lexical_similarity_ranking(self):
+        """Topically overlapping texts should score higher cosine similarity than unrelated text."""
+        import numpy as np
+
+        service = EmbeddingService(api_key="")
+        q = np.array(service.embed_query("What were the Q3 revenues and profit margins?"))
+        relevant = np.array(service.embed_query("Q3 revenues grew 14% while profit margins improved."))
+        unrelated = np.array(service.embed_query("Chocolate cake baking instructions at 350 degrees."))
+        assert float(np.dot(q, relevant)) > float(np.dot(q, unrelated))
+
+    def test_punctuation_only_text_remains_valid(self):
+        """Texts without alphanumeric tokens should still produce normalized vectors."""
+        import numpy as np
+
+        service = EmbeddingService(api_key="")
+        vec = np.array(service.embed_query("... --- !!!"))
+        assert len(vec) == 1536
+        assert np.isclose(np.linalg.norm(vec), 1.0, atol=1e-6)

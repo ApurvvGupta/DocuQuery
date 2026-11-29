@@ -1,6 +1,6 @@
 ﻿"""Pydantic data schemas for DocuQuery API."""
 
-from typing import List, Optional, Dict, Any
+from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -9,10 +9,15 @@ class Citation(BaseModel):
     source_document: str = Field(..., description="Original filename")
     snippet: str = Field(..., description="Supporting excerpt from the page")
     relevance_score: float = Field(..., description="Cosine similarity score")
+    doc_id: Optional[str] = Field(default=None, description="Indexed document identifier")
+    chunk_id: Optional[str] = Field(default=None, description="ChromaDB chunk identifier")
 
 
 class QueryRequest(BaseModel):
-    question: str = Field(..., example="What were the total Q3 revenues reported?")
+    question: str = Field(
+        ...,
+        json_schema_extra={"example": "What were the total Q3 revenues reported?"},
+    )
     doc_id: Optional[str] = Field(None, description="Optional target document filter")
     top_k: int = Field(default=4, ge=1, le=10, description="Number of passages to retrieve")
 

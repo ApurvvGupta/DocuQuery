@@ -45,3 +45,24 @@ class TestSemanticChunker:
         chunks = self.chunker.chunk_pages(pages, "doc4")
         ids = [c.chunk_id for c in chunks]
         assert len(ids) == len(set(ids))
+        assert [c.metadata["chunk_index"] for c in chunks] == list(range(len(chunks)))
+
+    def test_preserves_sentence_boundaries(self):
+        """Chunks should avoid splitting intact sentences when they fit chunk_size."""
+        chunker = SemanticChunker(chunk_size=8, chunk_overlap=3)
+        text = "Revenue grew strongly. Margins expanded fast. Cash flow stayed positive."
+        pages = [DocumentPage(page_number=2, text=text, metadata={"source": "s.pdf", "page": 2, "total_pages": 2})]
+        chunks = chunker.chunk_pages(pages, "doc5")
+        assert len(chunks) >= 2
+        for c in chunks:
+            assert c.text.endswith(".")
+            assert c.metadata["word_count"] <= 8
+
+    def test_invalid_chunk_overlap_raises(self):
+        """chunk_overlap >= chunk_size or negative values should raise ValueError."""
+        with pytest.raises(ValueError):
+            SemanticChunker(chunk_size=10, chunk_overlap=10)
+        with pytest.raises(ValueError):
+            SemanticChunker(chunk_size=0, chunk_overlap=0)
+        with pytest.raises(ValueError):
+            SemanticChunker(chunk_size=10, chunk_overlap=-1)
