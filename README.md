@@ -1,4 +1,4 @@
-﻿# DocuQuery — AI-Powered Document Intelligence Platform
+# DocuQuery — AI-Powered Document Intelligence Platform
 
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg?logo=fastapi)](https://fastapi.tiangolo.com/)
 [![Next.js](https://img.shields.io/badge/Frontend-Next.js%2014-black.svg?logo=next.js)](https://nextjs.org/)
@@ -6,7 +6,6 @@
 [![ChromaDB](https://img.shields.io/badge/VectorStore-ChromaDB-blue.svg)](https://www.trychroma.com/)
 [![OpenAI](https://img.shields.io/badge/LLM-OpenAI%20API-412991.svg?logo=openai)](https://openai.com/)
 [![Docker](https://img.shields.io/badge/Container-Docker-2496ED.svg?logo=docker)](https://www.docker.com/)
-[![CI](https://github.com/ApurvvGupta/DocuQuery/actions/workflows/ci.yml/badge.svg)](https://github.com/ApurvvGupta/DocuQuery/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A full-stack **Retrieval-Augmented Generation (RAG)** platform enabling users to upload enterprise documents (PDFs, reports, manuals) and query them in natural language. Generates hallucination-resistant answers strictly grounded in source content and cited by precise page reference numbers.
@@ -16,14 +15,13 @@ A full-stack **Retrieval-Augmented Generation (RAG)** platform enabling users to
 ## 🌟 Key Features
 
 - **Multi-Page Text Extraction & Parsing:** Structured document parsing preserving exact page offsets and document metadata.
-- **Semantic Chunking:** Context-aware text segmentation preventing boundary context loss across paragraphs and headings.
-- **Dense Vector Search:** High-dimensional vector indexing using ChromaDB with cosine similarity retrieval.
-- **Page-Level Grounded Citations:** RAG response synthesizer enforcing verifiable page citations for every factual statement.
-- **Document Management:** Upload, list, query, and delete documents via REST API with full lifecycle control.
-- **Query History:** In-session query history with one-click replay of previous questions.
+- **Sentence-Aware Semantic Chunking:** Context-aware text segmentation preserving sentence boundaries and page references.
+- **ChromaDB Persistent Vector & Catalog Layer:** Supports both local `PersistentClient` and containerized `HttpClient` modes with cosine similarity retrieval, metadata filtering (`doc_id`, `doc_ids`, `page_min`/`page_max`), and SHA-256 content-hash deduplication.
+- **Page-Level Grounded Citations:** RAG response synthesizer enforcing verifiable page citations and source snippets for every answer, with deterministic local lexical-hash fallback embeddings when offline.
+- **Document Library & Chunk Inspector:** Upload, list, inspect ChromaDB chunks by page, query across single or all indexed documents, and delete documents with full vector cleanup.
+- **Query History:** In-session query history with one-click replay of previous questions and citation scopes.
 - **Modern Full-Stack Stack:** Next.js 14 + TypeScript frontend paired with an asynchronous FastAPI backend.
 - **Dockerized Architecture:** Multi-service orchestration for frontend, backend API, and ChromaDB vector store with health checks.
-- **CI/CD Pipeline:** Automated testing and Docker build validation via GitHub Actions.
 
 ---
 
@@ -37,12 +35,12 @@ graph TD
     subgraph "Document Processing Pipeline"
         APIServer -->|Upload Stream| Parser[PDF Parser & Page Extractor]
         Parser -->|Pages & Metadata| Chunker[Semantic Chunker]
-        Chunker -->|Text Chunks| Embedder[OpenAI Embedding Generator]
-        Embedder -->|Dense Vectors| VectorDB[(ChromaDB)]
+        Chunker -->|Text Chunks| Embedder[Embedding Generator]
+        Embedder -->|Dense Vectors + Metadata| VectorDB[(ChromaDB)]
     end
 
     subgraph "Grounded Retrieval & Generation"
-        APIServer -->|Natural Language Query| VectorDB
+        APIServer -->|Query + Page/Doc Filters| VectorDB
         VectorDB -->|Top-K Context Chunks| Synthesizer[Grounded LLM Synthesizer]
         Synthesizer -->|Cited Answers + Page Ref| NextUI
     end
@@ -56,20 +54,22 @@ graph TD
 DocuQuery/
 ├── backend/
 │   ├── app/
-│   │   ├── api/routes.py          # Upload, Query, Delete & List Endpoints
+│   │   ├── api/routes.py          # Upload, Query, Stats, Chunks, Detail & Delete Endpoints
 │   │   ├── core/
 │   │   │   ├── parser.py          # PDF text extraction with page tracking
-│   │   │   ├── chunker.py         # Semantic chunking engine
-│   │   │   ├── embeddings.py      # OpenAI vector embedding generation
-│   │   │   ├── vectorstore.py     # ChromaDB collection management
+│   │   │   ├── chunker.py         # Sentence-aware semantic chunking engine
+│   │   │   ├── embeddings.py      # OpenAI & deterministic fallback embedding generation
+│   │   │   ├── vectorstore.py     # ChromaDB HttpClient/PersistentClient & catalog manager
 │   │   │   └── rag.py             # Grounded response synthesis & citations
 │   │   ├── models/schemas.py      # Pydantic data schemas
 │   │   ├── config.py              # Centralized application settings
-│   │   └── main.py                # FastAPI entrypoint
+│   │   └── main.py                # FastAPI entrypoint & ChromaDB health check
 │   ├── tests/
 │   │   ├── test_parser.py         # Parser unit tests
 │   │   ├── test_chunker.py        # Chunker unit tests
 │   │   ├── test_embeddings.py     # Embedding service tests
+│   │   ├── test_vectorstore.py    # ChromaDB unit & persistence tests
+│   │   ├── test_rag.py            # RAG integration tests
 │   │   └── test_api.py            # API integration tests
 │   ├── Dockerfile
 │   ├── pyproject.toml
@@ -79,13 +79,12 @@ DocuQuery/
 │   │   ├── app/
 │   │   │   ├── layout.tsx         # Root layout with metadata
 │   │   │   ├── globals.css        # Tailwind CSS imports
-│   │   │   └── page.tsx           # Document intelligence dashboard
+│   │   │   └── page.tsx           # Document intelligence dashboard & chunk inspector
 │   ├── tailwind.config.ts
 │   ├── tsconfig.json
 │   ├── next.config.js
 │   ├── package.json
 │   └── Dockerfile
-├── .github/workflows/ci.yml       # CI pipeline
 ├── docker-compose.yml
 ├── .env.example
 ├── LICENSE
@@ -104,7 +103,7 @@ cd DocuQuery
 cp .env.example .env
 ```
 
-Edit `.env` and add your OpenAI API key:
+Edit `.env` and configure your environment (add `OPENAI_API_KEY` for OpenAI embeddings & chat, or leave blank to use deterministic local lexical-hash fallback embeddings):
 ```env
 OPENAI_API_KEY=sk-your-key-here
 ```
@@ -154,13 +153,16 @@ python -m pytest tests/ -v
 
 ## 📡 API Endpoints
 
-| Method   | Endpoint                      | Description                              |
-| -------- | ----------------------------- | ---------------------------------------- |
-| `GET`    | `/health`                     | Service health check                     |
-| `POST`   | `/api/documents/upload`       | Upload & index a PDF or TXT document     |
-| `POST`   | `/api/documents/query`        | Query documents with grounded RAG        |
-| `GET`    | `/api/documents/list`         | List all indexed documents               |
-| `DELETE` | `/api/documents/{doc_id}`     | Delete a document and its vector chunks  |
+| Method   | Endpoint                          | Description                                       |
+| -------- | --------------------------------- | ------------------------------------------------- |
+| `GET`    | `/health`                         | Service & live ChromaDB heartbeat check           |
+| `POST`   | `/api/documents/upload`           | Upload & index PDF/TXT (`?deduplicate=true` opt.) |
+| `POST`   | `/api/documents/query`            | Query ChromaDB with doc & page-range filters      |
+| `GET`    | `/api/documents/list`             | List all documents persisted in ChromaDB          |
+| `GET`    | `/api/documents/stats`            | Live ChromaDB collection and document metrics     |
+| `GET`    | `/api/documents/{doc_id}`         | Get metadata & indexed pages for a document       |
+| `GET`    | `/api/documents/{doc_id}/chunks`  | Inspect indexed ChromaDB chunks (`?page=N`)       |
+| `DELETE` | `/api/documents/{doc_id}`         | Delete a document and all of its ChromaDB chunks  |
 
 ---
 
