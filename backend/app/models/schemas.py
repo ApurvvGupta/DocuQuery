@@ -1,4 +1,4 @@
-﻿"""Pydantic data schemas for DocuQuery API."""
+"""Pydantic data schemas for DocuQuery API."""
 
 from typing import List, Optional
 from pydantic import BaseModel, Field

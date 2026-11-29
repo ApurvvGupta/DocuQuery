@@ -1,4 +1,4 @@
-﻿"""Semantic text chunker preserving sentence and page-level citation boundaries."""
+"""Semantic text chunker preserving sentence and page-level citation boundaries."""
 
 import re
 import logging

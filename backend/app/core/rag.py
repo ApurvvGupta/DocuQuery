@@ -1,4 +1,4 @@
-﻿"""RAG generation engine enforcing citation grounding by page reference."""
+"""RAG generation engine enforcing citation grounding by page reference."""
 
 import os
 import time

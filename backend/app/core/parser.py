@@ -1,4 +1,4 @@
-﻿"""Document parsing module preserving exact page metadata for citation."""
+"""Document parsing module preserving exact page metadata for citation."""
 
 import os
 import io

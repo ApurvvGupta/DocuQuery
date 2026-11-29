@@ -1,4 +1,4 @@
-﻿"""Vector storage, metadata catalog, and similarity retrieval using ChromaDB."""
+"""Vector storage, metadata catalog, and similarity retrieval using ChromaDB."""
 
 import os
 import logging

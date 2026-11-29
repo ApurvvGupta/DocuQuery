@@ -1,4 +1,4 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
@@ -26,6 +26,8 @@ data/chroma/*
 node_modules/
 .next/
 out/
+next-env.d.ts
+*.tsbuildinfo
 
 # IDE
 .vscode/

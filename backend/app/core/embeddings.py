@@ -1,4 +1,4 @@
-﻿"""Vector embedding generation module using OpenAI embeddings with deterministic fallback."""
+"""Vector embedding generation module using OpenAI embeddings with deterministic fallback."""
 
 import os
 import re

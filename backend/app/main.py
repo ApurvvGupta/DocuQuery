@@ -1,4 +1,4 @@
-﻿"""FastAPI server entrypoint for DocuQuery."""
+"""FastAPI server entrypoint for DocuQuery."""
 
 import logging
 from fastapi import FastAPI, Depends

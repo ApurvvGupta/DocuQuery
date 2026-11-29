@@ -1,4 +1,4 @@
-﻿"""FastAPI endpoint routes for ChromaDB-backed document management and RAG Q&A."""
+"""FastAPI endpoint routes for ChromaDB-backed document management and RAG Q&A."""
 
 import os
 import uuid
