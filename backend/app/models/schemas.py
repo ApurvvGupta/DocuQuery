@@ -19,7 +19,16 @@ class QueryRequest(BaseModel):
         json_schema_extra={"example": "What were the total Q3 revenues reported?"},
     )
     doc_id: Optional[str] = Field(None, description="Optional target document filter")
+    doc_ids: Optional[List[str]] = Field(None, description="Optional list of document IDs to search")
     top_k: int = Field(default=4, ge=1, le=10, description="Number of passages to retrieve")
+    page_min: Optional[int] = Field(default=None, ge=1, description="Optional minimum 1-indexed page filter")
+    page_max: Optional[int] = Field(default=None, ge=1, description="Optional maximum 1-indexed page filter")
+    min_similarity: Optional[float] = Field(
+        default=None,
+        ge=-1.0,
+        le=1.0,
+        description="Optional minimum cosine similarity score",
+    )
 
 
 class QueryResponse(BaseModel):
@@ -34,6 +43,8 @@ class DocumentUploadResponse(BaseModel):
     total_pages: int
     total_chunks: int
     message: str
+    content_hash: Optional[str] = None
+    already_indexed: bool = False
 
 
 class DocumentMetadata(BaseModel):
@@ -41,3 +52,38 @@ class DocumentMetadata(BaseModel):
     filename: str
     total_pages: int
     uploaded_at: str
+
+
+class DocumentSummary(BaseModel):
+    doc_id: str
+    filename: str
+    pages: int
+    chunks: int
+    uploaded_at: str = ""
+    content_hash: str = ""
+    page_numbers: List[int] = Field(default_factory=list)
+
+
+class ChunkRecord(BaseModel):
+    chunk_id: str
+    doc_id: str
+    page: int
+    chunk_index: int
+    source: str
+    text: str
+    word_count: int
+
+
+class DocumentChunksResponse(BaseModel):
+    doc_id: str
+    filename: str
+    total_chunks: int
+    chunks: List[ChunkRecord]
+
+
+class VectorStoreStatsResponse(BaseModel):
+    collection: str
+    mode: str
+    total_chunks: int
+    total_documents: int
+    heartbeat_ns: int
