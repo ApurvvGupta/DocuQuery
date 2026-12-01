@@ -181,3 +181,52 @@ class TestChromaVectorStore:
         chunks, _ = _sample_chunks()
         with pytest.raises(ValueError, match="does not match"):
             store.add_chunks(chunks, [[1.0, 0.0, 0.0, 0.0]])
+
+    def test_hybrid_search_rescues_exact_keyword_via_bm25_rrf(self):
+        store = _make_store()
+        chunks = [
+            TextChunk(
+                chunk_id="c_dense",
+                text="General quarterly summary without specific standard codes.",
+                page_number=1,
+                metadata={"doc_id": "d1", "source": "notes.md", "page": 1, "total_pages": 2, "section_title": "Summary"},
+            ),
+            TextChunk(
+                chunk_id="c_exact",
+                text="Revenue recognition follows ASC606 milestone rules for enterprise contracts.",
+                page_number=2,
+                metadata={"doc_id": "d1", "source": "notes.md", "page": 2, "total_pages": 2, "section_title": "Accounting"},
+            ),
+        ]
+        # Give c_dense slightly higher cosine alignment to query vector [1, 0, 0, 0]
+        store.add_chunks(chunks, [[0.95, 0.31, 0.0, 0.0], [0.70, 0.71, 0.0, 0.0]])
+
+        results = store.hybrid_search(
+            query_text="ASC606 recognition rules",
+            query_embedding=[1.0, 0.0, 0.0, 0.0],
+            top_k=2,
+            dense_weight=0.4,
+            lexical_weight=0.6,
+        )
+        assert len(results) == 2
+        assert results[0]["chunk_id"] == "c_exact"
+        assert results[0]["retrieval_mode"] == "hybrid"
+        assert results[0]["bm25_score"] > 0.0
+        assert results[0]["section_title"] == "Accounting"
+
+    def test_hybrid_search_empty_and_page_filtered(self):
+        store = _make_store()
+        assert store.hybrid_search("anything", [1.0, 0.0, 0.0, 0.0], top_k=3) == []
+
+        chunks, embeddings = _sample_chunks()
+        store.add_chunks(chunks, embeddings)
+        filtered = store.hybrid_search(
+            query_text="operating expenses",
+            query_embedding=[1.0, 0.0, 0.0, 0.0],
+            top_k=4,
+            filter_doc_id="doc1",
+            page_min=2,
+            page_max=3,
+        )
+        assert len(filtered) == 1
+        assert filtered[0]["page"] == 3

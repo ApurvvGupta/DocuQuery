@@ -75,20 +75,36 @@ class RAGService:
         page_min: Optional[int] = None,
         page_max: Optional[int] = None,
         min_similarity: Optional[float] = None,
+        retrieval_mode: str = "hybrid",
     ) -> QueryResponse:
         """Retrieve relevant pages from ChromaDB and synthesize an answer grounded with citations."""
-        start_time = time.time()
+        if retrieval_mode not in {"hybrid", "dense"}:
+            raise ValueError(f"Unsupported retrieval_mode '{retrieval_mode}'. Expected 'hybrid' or 'dense'.")
 
+        start_time = time.time()
         query_vec = self.embedding_service.embed_query(query)
-        contexts = self.vectorstore.similarity_search(
-            query_vec,
-            top_k=top_k,
-            filter_doc_id=doc_id,
-            filter_doc_ids=doc_ids,
-            page_min=page_min,
-            page_max=page_max,
-            min_similarity=min_similarity,
-        )
+
+        if retrieval_mode == "hybrid":
+            contexts = self.vectorstore.hybrid_search(
+                query_text=query,
+                query_embedding=query_vec,
+                top_k=top_k,
+                filter_doc_id=doc_id,
+                filter_doc_ids=doc_ids,
+                page_min=page_min,
+                page_max=page_max,
+                min_similarity=min_similarity,
+            )
+        else:
+            contexts = self.vectorstore.similarity_search(
+                query_vec,
+                top_k=top_k,
+                filter_doc_id=doc_id,
+                filter_doc_ids=doc_ids,
+                page_min=page_min,
+                page_max=page_max,
+                min_similarity=min_similarity,
+            )
 
         if not contexts:
             latency = (time.time() - start_time) * 1000
@@ -96,10 +112,15 @@ class RAGService:
                 answer="No relevant documents or pages were found matching your query.",
                 citations=[],
                 query_latency_ms=round(latency, 2),
+                retrieval_mode=retrieval_mode,
             )
 
         context_str = "\n\n---\n\n".join(
-            f"[Source: {c['source']} | Page: {c['page']}]\n{c['text']}"
+            (
+                f"[Source: {c['source']} | Page: {c['page']}"
+                + (f" | Section: {c['section_title']}" if c.get("section_title") else "")
+                + f"]\n{c['text']}"
+            )
             for c in contexts
         )
         user_prompt = (
@@ -134,6 +155,7 @@ class RAGService:
                 relevance_score=c["similarity_score"],
                 doc_id=c.get("doc_id") or None,
                 chunk_id=c.get("chunk_id") or None,
+                section_title=c.get("section_title") or None,
             )
             for c in contexts
         ]
@@ -143,4 +165,5 @@ class RAGService:
             answer=answer_text,
             citations=citations,
             query_latency_ms=round(latency, 2),
+            retrieval_mode=retrieval_mode,
         )

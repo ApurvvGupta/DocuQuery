@@ -1,6 +1,6 @@
 """Pydantic data schemas for DocuQuery API."""
 
-from typing import List, Optional
+from typing import List, Optional, Literal
 from pydantic import BaseModel, Field
 
 
@@ -8,9 +8,10 @@ class Citation(BaseModel):
     page_number: int = Field(..., description="1-indexed document page number")
     source_document: str = Field(..., description="Original filename")
     snippet: str = Field(..., description="Supporting excerpt from the page")
-    relevance_score: float = Field(..., description="Cosine similarity score")
+    relevance_score: float = Field(..., description="Retrieval relevance score")
     doc_id: Optional[str] = Field(default=None, description="Indexed document identifier")
     chunk_id: Optional[str] = Field(default=None, description="ChromaDB chunk identifier")
+    section_title: Optional[str] = Field(default=None, description="Markdown section heading if available")
 
 
 class QueryRequest(BaseModel):
@@ -27,7 +28,11 @@ class QueryRequest(BaseModel):
         default=None,
         ge=-1.0,
         le=1.0,
-        description="Optional minimum cosine similarity score",
+        description="Optional minimum relevance threshold",
+    )
+    retrieval_mode: Literal["hybrid", "dense"] = Field(
+        default="hybrid",
+        description="ChromaDB retrieval strategy: hybrid (dense + BM25 RRF) or dense",
     )
 
 
@@ -35,6 +40,7 @@ class QueryResponse(BaseModel):
     answer: str = Field(..., description="Grounded answer cited with page numbers")
     citations: List[Citation] = Field(default=[], description="List of verified page references")
     query_latency_ms: float = Field(..., description="Execution time in milliseconds")
+    retrieval_mode: str = Field(default="hybrid", description="Retrieval strategy used for this query")
 
 
 class DocumentUploadResponse(BaseModel):
@@ -70,6 +76,7 @@ class ChunkRecord(BaseModel):
     page: int
     chunk_index: int
     source: str
+    section_title: Optional[str] = None
     text: str
     word_count: int
 

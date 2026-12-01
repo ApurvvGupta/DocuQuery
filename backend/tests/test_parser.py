@@ -32,3 +32,28 @@ class TestDocumentParser:
         """Corrupt bytes should raise a ValueError."""
         with pytest.raises(ValueError, match="Corrupted or unsupported PDF"):
             DocumentParser.parse_pdf(b"not a real pdf", "bad.pdf")
+
+    def test_parse_markdown_splits_sections_and_ignores_code_fence_hashes(self):
+        """Markdown parser should split sections by headings and ignore # inside code blocks."""
+        md = (
+            "# Overview\n"
+            "DocuQuery indexes files into ChromaDB.\n\n"
+            "## Architecture\n"
+            "```python\n"
+            "# Not a heading comment\n"
+            "print('hello')\n"
+            "```\n"
+            "Uses hybrid retrieval.\n"
+        )
+        pages = DocumentParser.parse_markdown(md, "guide.md")
+        assert len(pages) == 2
+        assert pages[0].page_number == 1
+        assert pages[0].metadata["section_title"] == "Overview"
+        assert pages[0].metadata["total_pages"] == 2
+        assert pages[1].page_number == 2
+        assert pages[1].metadata["section_title"] == "Architecture"
+        assert "Not a heading comment" in pages[1].text
+
+    def test_parse_markdown_empty_returns_empty_list(self):
+        """Empty Markdown content should return zero pages."""
+        assert DocumentParser.parse_markdown("   \n\t ", "empty.md") == []

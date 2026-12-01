@@ -57,13 +57,13 @@ class TestDocumentEndpoints:
         assert response.json() == []
 
     def test_upload_rejects_invalid_filetype(self, client):
-        """Upload should reject non-PDF/TXT files."""
+        """Upload should reject unsupported file extensions."""
         response = client.post(
             "/api/documents/upload",
             files={"file": ("test.docx", b"some content", "application/octet-stream")},
         )
         assert response.status_code == 400
-        assert "Only .pdf and .txt" in response.json()["detail"]
+        assert "Only .pdf, .txt, and .md" in response.json()["detail"]
 
     def test_upload_rejects_empty_file_with_400(self, client):
         """Empty files should return 400 rather than 500."""
@@ -205,3 +205,49 @@ class TestDocumentEndpoints:
             assert listed[0]["filename"] == "persist.txt"
         finally:
             app.dependency_overrides.clear()
+
+    def test_upload_markdown_and_hybrid_vs_dense_query(self, client):
+        """Markdown files should split into heading sections and support hybrid/dense queries."""
+        md_bytes = (
+            b"# Intro\nWelcome to DocuQuery.\n\n"
+            b"## ChromaDB Storage\nVectors and metadata persist in ChromaDB collections.\n"
+        )
+        up = client.post(
+            "/api/documents/upload",
+            files={"file": ("architecture.md", md_bytes, "text/markdown")},
+        )
+        assert up.status_code == 200
+        up_data = up.json()
+        doc_id = up_data["doc_id"]
+        assert up_data["total_pages"] == 2
+
+        chunks_res = client.get(f"/api/documents/{doc_id}/chunks")
+        assert chunks_res.status_code == 200
+        sections = [c["section_title"] for c in chunks_res.json()["chunks"]]
+        assert sections == ["Intro", "ChromaDB Storage"]
+
+        hybrid_q = client.post(
+            "/api/documents/query",
+            json={
+                "question": "Where do vectors persist?",
+                "doc_id": doc_id,
+                "retrieval_mode": "hybrid",
+                "top_k": 2,
+            },
+        )
+        assert hybrid_q.status_code == 200
+        h_data = hybrid_q.json()
+        assert h_data["retrieval_mode"] == "hybrid"
+        assert h_data["citations"][0]["section_title"] == "ChromaDB Storage"
+
+        dense_q = client.post(
+            "/api/documents/query",
+            json={
+                "question": "Where do vectors persist?",
+                "doc_id": doc_id,
+                "retrieval_mode": "dense",
+                "top_k": 2,
+            },
+        )
+        assert dense_q.status_code == 200
+        assert dense_q.json()["retrieval_mode"] == "dense"

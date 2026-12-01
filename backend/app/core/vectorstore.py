@@ -7,6 +7,7 @@ from typing import List, Dict, Any, Optional
 import chromadb
 from chromadb.config import Settings as ChromaSettings
 from .chunker import TextChunk
+from .hybrid import bm25_scores, reciprocal_rank_fusion
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +152,52 @@ class ChromaVectorStore:
         )
         logger.info("Indexed %d chunks into ChromaDB.", len(chunks))
 
+    def _prepare_search(
+        self,
+        top_k: int,
+        filter_doc_id: Optional[str],
+        filter_doc_ids: Optional[List[str]],
+        page_min: Optional[int],
+        page_max: Optional[int],
+    ) -> tuple[int, Optional[Dict[str, Any]]]:
+        """Validate search inputs and return (collection_count, where_filter)."""
+        if top_k <= 0:
+            return 0, None
+        if filter_doc_ids is not None and len([d for d in filter_doc_ids if d]) == 0 and not filter_doc_id:
+            return 0, None
+        total_count = self.collection.count()
+        if total_count == 0:
+            return 0, None
+        where_filter = _build_where_filter(
+            filter_doc_id=filter_doc_id,
+            filter_doc_ids=filter_doc_ids,
+            page_min=page_min,
+            page_max=page_max,
+        )
+        return total_count, where_filter
+
+    @staticmethod
+    def _format_search_hit(
+        chunk_id: str,
+        doc: str,
+        meta: Dict[str, Any],
+        similarity_score: float,
+        extra: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        hit: Dict[str, Any] = {
+            "chunk_id": chunk_id,
+            "doc_id": meta.get("doc_id", ""),
+            "text": doc,
+            "metadata": meta,
+            "page": int(meta.get("page", 1)),
+            "source": meta.get("source", "Document"),
+            "section_title": meta.get("section_title"),
+            "similarity_score": similarity_score,
+        }
+        if extra:
+            hit.update(extra)
+        return hit
+
     def similarity_search(
         self,
         query_embedding: List[float],
@@ -162,21 +209,11 @@ class ChromaVectorStore:
         min_similarity: Optional[float] = None,
     ) -> List[Dict[str, Any]]:
         """Retrieve top-K matching document chunks with page and document metadata."""
-        if top_k <= 0:
-            return []
-        if filter_doc_ids is not None and len([d for d in filter_doc_ids if d]) == 0 and not filter_doc_id:
-            return []
-
-        total_count = self.collection.count()
+        total_count, where_filter = self._prepare_search(
+            top_k, filter_doc_id, filter_doc_ids, page_min, page_max
+        )
         if total_count == 0:
             return []
-
-        where_filter = _build_where_filter(
-            filter_doc_id=filter_doc_id,
-            filter_doc_ids=filter_doc_ids,
-            page_min=page_min,
-            page_max=page_max,
-        )
 
         results = self.collection.query(
             query_embeddings=[query_embedding],
@@ -195,15 +232,120 @@ class ChromaVectorStore:
             similarity_score = round(1.0 - float(dist), 4)
             if min_similarity is not None and similarity_score < min_similarity:
                 continue
-            retrieved.append({
-                "chunk_id": chunk_id,
-                "doc_id": meta.get("doc_id", ""),
-                "text": doc,
-                "metadata": meta,
-                "page": int(meta.get("page", 1)),
-                "source": meta.get("source", "Document"),
-                "similarity_score": similarity_score,
-            })
+            retrieved.append(self._format_search_hit(chunk_id, doc, meta, similarity_score))
+
+        return retrieved
+
+    def hybrid_search(
+        self,
+        query_text: str,
+        query_embedding: List[float],
+        top_k: int = 5,
+        filter_doc_id: Optional[str] = None,
+        filter_doc_ids: Optional[List[str]] = None,
+        page_min: Optional[int] = None,
+        page_max: Optional[int] = None,
+        min_similarity: Optional[float] = None,
+        rrf_k: int = 60,
+        dense_weight: float = 0.6,
+        lexical_weight: float = 0.4,
+    ) -> List[Dict[str, Any]]:
+        """Combine ChromaDB cosine retrieval with BM25 lexical scoring via Reciprocal Rank Fusion."""
+        total_count, where_filter = self._prepare_search(
+            top_k, filter_doc_id, filter_doc_ids, page_min, page_max
+        )
+        if total_count == 0:
+            return []
+
+        # Fetch dense candidates from ChromaDB HNSW index
+        dense_n = min(max(top_k * 3, 20), total_count)
+        dense_res = self.collection.query(
+            query_embeddings=[query_embedding],
+            n_results=dense_n,
+            where=where_filter,
+            include=["documents", "metadatas", "distances"],
+        )
+
+        dense_ids: List[str] = []
+        candidates: Dict[str, Dict[str, Any]] = {}
+        dense_scores: Dict[str, float] = {}
+
+        for chunk_id, doc, meta, dist in zip(
+            (dense_res.get("ids") or [[]])[0],
+            (dense_res.get("documents") or [[]])[0],
+            (dense_res.get("metadatas") or [[]])[0],
+            (dense_res.get("distances") or [[]])[0],
+        ):
+            cos_sim = round(1.0 - float(dist), 4)
+            dense_ids.append(chunk_id)
+            dense_scores[chunk_id] = cos_sim
+            candidates[chunk_id] = {"doc": doc, "meta": meta}
+
+        # Fetch metadata-scoped corpus from ChromaDB for BM25 lexical ranking
+        corpus_res = self.collection.get(
+            where=where_filter,
+            include=["documents", "metadatas"],
+        )
+        corpus_ids = corpus_res.get("ids") or []
+        corpus_docs = corpus_res.get("documents") or []
+        corpus_metas = corpus_res.get("metadatas") or []
+        if not corpus_ids:
+            return []
+
+        lex_scores_list = bm25_scores(query_text, corpus_docs)
+        lexical_pairs: List[tuple[str, float]] = []
+        bm25_map: Dict[str, float] = {}
+        for chunk_id, doc, meta, score in zip(corpus_ids, corpus_docs, corpus_metas, lex_scores_list):
+            bm25_map[chunk_id] = round(score, 4)
+            if chunk_id not in candidates:
+                candidates[chunk_id] = {"doc": doc, "meta": meta}
+            if score > 0.0:
+                lexical_pairs.append((chunk_id, score))
+
+        lexical_pairs.sort(key=lambda item: item[1], reverse=True)
+        lexical_ids = [chunk_id for chunk_id, _ in lexical_pairs]
+
+        fused_scores = reciprocal_rank_fusion(
+            dense_ids=dense_ids,
+            lexical_ids=lexical_ids,
+            rrf_k=rrf_k,
+            dense_weight=dense_weight,
+            lexical_weight=lexical_weight,
+        )
+        max_rrf = (dense_weight + lexical_weight) / (rrf_k + 1)
+
+        ranked_ids = sorted(
+            fused_scores.keys(),
+            key=lambda cid: (
+                fused_scores[cid],
+                dense_scores.get(cid, 0.0),
+                bm25_map.get(cid, 0.0),
+            ),
+            reverse=True,
+        )
+
+        retrieved: List[Dict[str, Any]] = []
+        for chunk_id in ranked_ids:
+            raw_rrf = fused_scores[chunk_id]
+            hybrid_score = round(min(1.0, raw_rrf / max_rrf) if max_rrf > 0 else 0.0, 4)
+            if min_similarity is not None and hybrid_score < min_similarity:
+                continue
+            entry = candidates[chunk_id]
+            retrieved.append(
+                self._format_search_hit(
+                    chunk_id,
+                    entry["doc"],
+                    entry["meta"],
+                    similarity_score=hybrid_score,
+                    extra={
+                        "retrieval_mode": "hybrid",
+                        "dense_score": dense_scores.get(chunk_id, 0.0),
+                        "bm25_score": bm25_map.get(chunk_id, 0.0),
+                    },
+                )
+            )
+            if len(retrieved) >= top_k:
+                break
 
         return retrieved
 
@@ -259,6 +401,7 @@ class ChromaVectorStore:
                 "page": int(meta.get("page", 1)),
                 "chunk_index": int(meta.get("chunk_index", 0)),
                 "source": meta.get("source", "Document"),
+                "section_title": meta.get("section_title"),
                 "text": text,
                 "word_count": int(meta.get("word_count", len(text.split()))),
             })

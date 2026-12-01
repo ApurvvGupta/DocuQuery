@@ -91,10 +91,14 @@ async def upload_document(
     deduplicate: bool = Query(default=False, description="Reuse existing document if content hash matches"),
     services: AppServices = Depends(get_services),
 ):
-    """Upload PDF or text document, chunk content, generate embeddings, and store in ChromaDB."""
+    """Upload PDF, text, or Markdown document, chunk content, embed, and store in ChromaDB."""
     filename = os.path.basename(file.filename or "")
-    if not filename or not filename.lower().endswith((".pdf", ".txt")):
-        raise HTTPException(status_code=400, detail="Only .pdf and .txt files are supported.")
+    lower_name = filename.lower()
+    if not filename or not lower_name.endswith((".pdf", ".txt", ".md", ".markdown")):
+        raise HTTPException(
+            status_code=400,
+            detail="Only .pdf, .txt, and .md files are supported.",
+        )
 
     file_bytes = await file.read()
     if not file_bytes:
@@ -125,11 +129,15 @@ async def upload_document(
     uploaded_at = datetime.now(timezone.utc).isoformat()
 
     try:
-        if filename.lower().endswith(".pdf"):
+        if lower_name.endswith(".pdf"):
             try:
                 pages = DocumentParser.parse_pdf(file_bytes, filename)
             except ValueError as ve:
                 raise HTTPException(status_code=400, detail=str(ve))
+        elif lower_name.endswith((".md", ".markdown")):
+            pages = DocumentParser.parse_markdown(
+                file_bytes.decode("utf-8", errors="ignore"), filename
+            )
         else:
             pages = DocumentParser.parse_text(file_bytes.decode("utf-8", errors="ignore"), filename)
 
@@ -191,6 +199,7 @@ async def query_documents(
             page_min=request.page_min,
             page_max=request.page_max,
             min_similarity=request.min_similarity,
+            retrieval_mode=request.retrieval_mode,
         )
     except Exception as e:
         logger.error("RAG Query failed: %s", e)

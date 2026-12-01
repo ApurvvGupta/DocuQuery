@@ -106,3 +106,31 @@ class TestRAGService:
         assert res.answer == "Net retention rate reached 118% [Page 4]."
         assert len(res.citations) == 1
         assert res.citations[0].page_number == 4
+
+    def test_markdown_sections_and_retrieval_modes(self):
+        from app.core.parser import DocumentParser
+
+        store, embedder, chunker, rag = _build_rag_stack()
+        md = (
+            "# Overview\nGeneral workspace overview.\n\n"
+            "# Security Policy\nAll tokens expire after 15 minutes under RBAC-9.\n"
+        )
+        pages = DocumentParser.parse_markdown(md, "security.md")
+        chunks = chunker.chunk_pages(pages, "doc_md")
+        store.add_chunks(chunks, embedder.embed_texts([c.text for c in chunks]))
+
+        hybrid_res = rag.answer_query("RBAC-9 token expiration", doc_id="doc_md", retrieval_mode="hybrid")
+        assert hybrid_res.retrieval_mode == "hybrid"
+        assert hybrid_res.citations[0].page_number == 2
+        assert hybrid_res.citations[0].section_title == "Security Policy"
+
+        dense_res = rag.answer_query("RBAC-9 token expiration", doc_id="doc_md", retrieval_mode="dense")
+        assert dense_res.retrieval_mode == "dense"
+        assert len(dense_res.citations) >= 1
+
+    def test_invalid_retrieval_mode_raises(self):
+        import pytest
+
+        _, _, _, rag = _build_rag_stack()
+        with pytest.raises(ValueError, match="Unsupported retrieval_mode"):
+            rag.answer_query("test", retrieval_mode="unknown")
