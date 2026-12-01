@@ -24,12 +24,14 @@ interface Citation {
   relevance_score: number;
   doc_id?: string | null;
   chunk_id?: string | null;
+  section_title?: string | null;
 }
 
 interface QueryResponse {
   answer: string;
   citations: Citation[];
   query_latency_ms: number;
+  retrieval_mode?: string;
 }
 
 interface QueryHistoryEntry {
@@ -63,6 +65,7 @@ interface ChunkRecord {
   page: number;
   chunk_index: number;
   source: string;
+  section_title?: string | null;
   text: string;
   word_count: number;
 }
@@ -77,6 +80,7 @@ export default function DocuQueryHome() {
 
   const [query, setQuery] = useState("");
   const [topK, setTopK] = useState(4);
+  const [retrievalMode, setRetrievalMode] = useState<"hybrid" | "dense">("hybrid");
   const [pageMin, setPageMin] = useState("");
   const [pageMax, setPageMax] = useState("");
   const [loading, setLoading] = useState(false);
@@ -183,6 +187,7 @@ export default function DocuQueryHome() {
             top_k: topK,
             page_min: parsedMin,
             page_max: parsedMax,
+            retrieval_mode: retrievalMode,
           }),
         });
 
@@ -208,7 +213,7 @@ export default function DocuQueryHome() {
         setLoading(false);
       }
     },
-    [query, selectedDocId, topK, pageMin, pageMax, documents, API_BASE]
+    [query, selectedDocId, topK, retrievalMode, pageMin, pageMax, documents, API_BASE]
   );
 
   const handleDelete = useCallback(
@@ -328,10 +333,13 @@ export default function DocuQueryHome() {
             <form onSubmit={handleUpload} className="space-y-3">
               <input
                 type="file"
-                accept=".pdf,.txt"
+                accept=".pdf,.txt,.md,.markdown"
                 onChange={(e) => setFile(e.target.files?.[0] || null)}
                 className="text-xs file:mr-3 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer w-full"
               />
+              <p className="text-[11px] text-slate-400">
+                Supports PDF, TXT, and section-tracked Markdown (.md)
+              </p>
               <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
                 <input
                   type="checkbox"
@@ -474,6 +482,19 @@ export default function DocuQueryHome() {
 
               <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
                 <label className="flex items-center gap-1.5">
+                  Retrieval:
+                  <select
+                    value={retrievalMode}
+                    onChange={(e) =>
+                      setRetrievalMode(e.target.value as "hybrid" | "dense")
+                    }
+                    className="border rounded px-2 py-1 bg-white text-slate-700"
+                  >
+                    <option value="hybrid">Hybrid (ChromaDB + BM25 RRF)</option>
+                    <option value="dense">Dense Vector Only</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-1.5">
                   Top-K:
                   <select
                     value={topK}
@@ -524,9 +545,16 @@ export default function DocuQueryHome() {
             {response && !loading && (
               <div className="space-y-4">
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
-                  <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
-                    Synthesized Answer
-                  </h3>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                      Synthesized Answer
+                    </h3>
+                    {response.retrieval_mode && (
+                      <span className="text-[10px] px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full font-medium uppercase">
+                        {response.retrieval_mode}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-slate-800 text-sm leading-relaxed whitespace-pre-wrap">
                     {response.answer}
                   </p>
@@ -550,6 +578,9 @@ export default function DocuQueryHome() {
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-bold text-blue-700 truncate">
                               {cite.source_document} · Page {cite.page_number}
+                              {cite.section_title
+                                ? ` · ${cite.section_title}`
+                                : ""}
                             </span>
                             <span className="text-slate-500 text-[10px] shrink-0">
                               {(cite.relevance_score * 100).toFixed(1)}% match
@@ -598,6 +629,9 @@ export default function DocuQueryHome() {
                         <div className="flex justify-between text-[10px] text-slate-500 mb-1">
                           <span className="font-semibold text-indigo-700">
                             Page {chunk.page} · Chunk #{chunk.chunk_index}
+                            {chunk.section_title
+                              ? ` · ${chunk.section_title}`
+                              : ""}
                           </span>
                           <span>{chunk.word_count} words</span>
                         </div>

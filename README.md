@@ -14,9 +14,9 @@ A full-stack **Retrieval-Augmented Generation (RAG)** platform enabling users to
 
 ## 🌟 Key Features
 
-- **Multi-Page Text Extraction & Parsing:** Structured document parsing preserving exact page offsets and document metadata.
+- **Multi-Format Text Extraction & Parsing:** Structured parsing for PDF, TXT, and heading/section-tracked Markdown (`.md`) preserving exact page/section offsets and document metadata.
 - **Sentence-Aware Semantic Chunking:** Context-aware text segmentation preserving sentence boundaries and page references.
-- **ChromaDB Persistent Vector & Catalog Layer:** Supports both local `PersistentClient` and containerized `HttpClient` modes with cosine similarity retrieval, metadata filtering (`doc_id`, `doc_ids`, `page_min`/`page_max`), and SHA-256 content-hash deduplication.
+- **ChromaDB Hybrid Retrieval & Persistent Catalog:** Supports both local `PersistentClient` and containerized `HttpClient` modes with Hybrid Search (ChromaDB dense cosine similarity + Okapi BM25 via Reciprocal Rank Fusion), metadata filtering (`doc_id`, `doc_ids`, `page_min`/`page_max`), and SHA-256 content-hash deduplication.
 - **Page-Level Grounded Citations:** RAG response synthesizer enforcing verifiable page citations and source snippets for every answer, with deterministic local lexical-hash fallback embeddings when offline.
 - **Document Library & Chunk Inspector:** Upload, list, inspect ChromaDB chunks by page, query across single or all indexed documents, and delete documents with full vector cleanup.
 - **Query History:** In-session query history with one-click replay of previous questions and citation scopes.
@@ -56,10 +56,11 @@ DocuQuery/
 │   ├── app/
 │   │   ├── api/routes.py          # Upload, Query, Stats, Chunks, Detail & Delete Endpoints
 │   │   ├── core/
-│   │   │   ├── parser.py          # PDF text extraction with page tracking
+│   │   │   ├── parser.py          # PDF, TXT & Markdown section-aware extraction
 │   │   │   ├── chunker.py         # Sentence-aware semantic chunking engine
 │   │   │   ├── embeddings.py      # OpenAI & deterministic fallback embedding generation
-│   │   │   ├── vectorstore.py     # ChromaDB HttpClient/PersistentClient & catalog manager
+│   │   │   ├── hybrid.py          # Okapi BM25 & Reciprocal Rank Fusion scoring
+│   │   │   ├── vectorstore.py     # ChromaDB HttpClient/PersistentClient, hybrid search & catalog
 │   │   │   └── rag.py             # Grounded response synthesis & citations
 │   │   ├── models/schemas.py      # Pydantic data schemas
 │   │   ├── config.py              # Centralized application settings
@@ -156,8 +157,8 @@ python -m pytest tests/ -v
 | Method   | Endpoint                          | Description                                       |
 | -------- | --------------------------------- | ------------------------------------------------- |
 | `GET`    | `/health`                         | Service & live ChromaDB heartbeat check           |
-| `POST`   | `/api/documents/upload`           | Upload & index PDF/TXT (`?deduplicate=true` opt.) |
-| `POST`   | `/api/documents/query`            | Query ChromaDB with doc & page-range filters      |
+| `POST`   | `/api/documents/upload`           | Upload & index PDF/TXT/MD (`?deduplicate=true`)   |
+| `POST`   | `/api/documents/query`            | Query ChromaDB (`hybrid`/`dense`) + page filters  |
 | `GET`    | `/api/documents/list`             | List all documents persisted in ChromaDB          |
 | `GET`    | `/api/documents/stats`            | Live ChromaDB collection and document metrics     |
 | `GET`    | `/api/documents/{doc_id}`         | Get metadata & indexed pages for a document       |
